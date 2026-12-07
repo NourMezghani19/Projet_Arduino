@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EcoStream Environmental Measurement v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_id", "schema_version", "station_id", "timestamp_utc",
+    "temperature_c", "humidity_pct", "pressure_hpa", "source", "quality_flag"
+  ],
+  "properties": {
+    "event_id": { "type": "string", "format": "uuid" },
+    "schema_version": { "type": "string", "const": "1.0" },
+    "station_id": { "type": "string", "minLength": 1 },
+    "timestamp_utc": { "type": "string", "format": "date-time" },
+    "temperature_c": { "type": ["number", "null"], "minimum": -40, "maximum": 60 },
+    "humidity_pct": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+    "pressure_hpa": { "type": ["number", "null"], "minimum": 870, "maximum": 1085 },
+    "pm25_ugm3": { "type": ["number", "null"], "minimum": 0, "maximum": 1000 },
+    "source": { "type": "string", "enum": ["sensor", "synthetic"] },
+    "quality_flag": { "type": "string", "enum": ["ok", "missing", "suspect"] }
+  },
+  "x-stream-rules": {
+    "deduplication_key": "event_id",
+    "max_allowed_delay_seconds": 300,
+    "missing_values": "Valeur null accompagnée de quality_flag = missing"
+  }
+}
