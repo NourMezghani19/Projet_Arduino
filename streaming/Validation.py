@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 from datetime import datetime, timezone
 from pathlib import Path
@@ -6,9 +7,18 @@ from typing import Any, Tuple
 
 from jsonschema import Draft202012Validator, FormatChecker
 
+logger = logging.getLogger("ecostream.validation")
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_SCHEMA_PATH = BASE_DIR / "schemas" / "measurement_v1.json"
 MAX_DELAY_SECONDS = int(os.getenv("MAX_EVENT_DELAY_SECONDS", "300"))
+
+PLAUSIBLE_RANGES = {
+    "temperature_c": (-40.0, 85.0),
+    "humidity_pct": (0.0, 100.0),
+    "pressure_hpa": (300.0, 1200.0),
+    "pm25_ugm3": (0.0, 1000.0),
+}
 
 
 def load_schema(schema_path: Path = DEFAULT_SCHEMA_PATH) -> dict:
@@ -26,46 +36,115 @@ def parse_utc_timestamp(ts_str: str) -> datetime:
     return dt.astimezone(timezone.utc)
 
 
+def build_validator(schema_path: Path = DEFAULT_SCHEMA_PATH) -> Draft202012Validator:
+    schema = load_schema(schema_path)
+    return Draft202012Validator(schema, format_checker=FormatChecker())
+
+
+class StreamValidator:
+    """Validateur Bloc 2 : schéma JSON, valeurs manquantes, retard, plages et déduplication."""
+
+    def __init__(
+        self,
+        schema_validator: Draft202012Validator | None = None,
+        max_delay_seconds: int = MAX_DELAY_SECONDS,
+        max_seen_ids: int = 20000,
+    ):
+        self.schema_validator = schema_validator or build_validator()
+        self.max_delay_seconds = max_delay_seconds
+        self.max_seen_ids = max_seen_ids
+        self.seen_event_ids: set[str] = set()
+        self.rejection_counts: dict[str, int] = {
+            "schema": 0,
+            "plage": 0,
+            "doublon": 0,
+            "retard": 0,
+        }
+
+    def _reject(self, reason: str, details: list[str], event_id: Any = None) -> Tuple[bool, str, list[str]]:
+        self.rejection_counts[reason] = self.rejection_counts.get(reason, 0) + 1
+        logger.warning(
+            "Rejet [%s] event_id=%s | details=%s | totaux=%s",
+            reason,
+            event_id,
+            details,
+            self.rejection_counts,
+        )
+        return False, reason, details
+
+    def validate_event(
+        self,
+        payload: Any,
+        now_utc: datetime | None = None,
+    ) -> Tuple[bool, str | None, list[str]]:
+        """Retourne (est_valide, motif_rejet, liste_erreurs)."""
+        if not isinstance(payload, dict):
+            return self._reject("schema", ["Le message doit être un objet JSON"])
+
+        event_id = payload.get("event_id")
+
+        # 1. Validation du schéma JSON
+        schema_errors = sorted(self.schema_validator.iter_errors(payload), key=lambda e: list(e.path))
+        if schema_errors:
+            msgs = [
+                f"Schéma ({'.'.join(str(p) for p in err.path) or '<racine>'}): {err.message}"
+                for err in schema_errors
+            ]
+            # Si l'erreur JSON Schema vient de minimum/maximum, on la classe en 'plage'
+            is_range_err = any(err.validator in ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum") for err in schema_errors)
+            return self._reject("plage" if is_range_err else "schema", msgs, event_id)
+
+        # 2. Cohérence quality_flag et valeurs null (données manquantes autorisées si quality_flag='missing')
+        q_flag = payload.get("quality_flag")
+        temp = payload.get("temperature_c")
+        if q_flag == "missing" and temp is not None:
+            return self._reject("schema", ["quality_flag='missing' mais temperature_c n'est pas null"], event_id)
+        if q_flag == "ok" and temp is None:
+            return self._reject("schema", ["quality_flag='ok' mais temperature_c est null"], event_id)
+
+        # 3. Vérification des plages plausibles (ignore les champs None si quality_flag == 'missing')
+        range_errors: list[str] = []
+        for field, (min_val, max_val) in PLAUSIBLE_RANGES.items():
+            val = payload.get(field)
+            if val is None:
+                continue
+            if not (min_val <= float(val) <= max_val):
+                range_errors.append(f"{field}={val} hors plage [{min_val}, {max_val}]")
+        if range_errors:
+            return self._reject("plage", range_errors, event_id)
+
+        # 4. Vérification du retard maximal
+        ref_now = now_utc or datetime.now(timezone.utc)
+        try:
+            event_dt = parse_utc_timestamp(payload["timestamp_utc"])
+            delay_sec = (ref_now - event_dt).total_seconds()
+            if delay_sec > self.max_delay_seconds:
+                return self._reject(
+                    "retard",
+                    [f"Événement trop ancien ({int(delay_sec)}s > {self.max_delay_seconds}s)"],
+                    event_id,
+                )
+        except Exception as exc:
+            return self._reject("schema", [f"Erreur timestamp_utc: {exc}"], event_id)
+
+        # 5. Déduplication des event_id
+        if event_id in self.seen_event_ids:
+            return self._reject("doublon", [f"Doublon détecté pour event_id={event_id}"], event_id)
+
+        if len(self.seen_event_ids) >= self.max_seen_ids:
+            self.seen_event_ids.clear()
+        self.seen_event_ids.add(event_id)
+
+        return True, None, []
+
+
+# Fonction conservée pour compatibilité avec les tests du Bloc 1
 def validate_measurement(
     payload: Any,
     validator: Draft202012Validator,
     now_utc: datetime | None = None,
     max_delay_seconds: int = MAX_DELAY_SECONDS,
 ) -> Tuple[bool, list[str]]:
-    errors: list[str] = []
-
-    if not isinstance(payload, dict):
-        return False, ["Le message doit être un objet JSON"]
-
-    schema_errors = sorted(validator.iter_errors(payload), key=lambda e: list(e.path))
-    for err in schema_errors:
-        path = ".".join(str(p) for p in err.path) or "<racine>"
-        errors.append(f"Schéma ({path}): {err.message}")
-
-    if errors:
-        return False, errors
-
-    # Cohérence quality_flag et valeurs null
-    q_flag = payload.get("quality_flag")
-    temp = payload.get("temperature_c")
-    if q_flag == "missing" and temp is not None:
-        errors.append("quality_flag='missing' mais temperature_c n'est pas null")
-    if q_flag == "ok" and temp is None:
-        errors.append("quality_flag='ok' mais temperature_c est null")
-
-    # Vérification du retard maximal (300 s par défaut)
-    ref_now = now_utc or datetime.now(timezone.utc)
-    try:
-        event_dt = parse_utc_timestamp(payload["timestamp_utc"])
-        delay_sec = (ref_now - event_dt).total_seconds()
-        if delay_sec > max_delay_seconds:
-            errors.append(f"Événement trop ancien ({int(delay_sec)}s > {max_delay_seconds}s)")
-    except Exception as exc:
-        errors.append(f"Erreur timestamp_utc: {exc}")
-
-    return len(errors) == 0, errors
-
-
-def build_validator(schema_path: Path = DEFAULT_SCHEMA_PATH) -> Draft202012Validator:
-    schema = load_schema(schema_path)
-    return Draft202012Validator(schema, format_checker=FormatChecker())
+    sv = StreamValidator(schema_validator=validator, max_delay_seconds=max_delay_seconds)
+    ok, _, errors = sv.validate_event(payload, now_utc=now_utc)
+    return ok, errors

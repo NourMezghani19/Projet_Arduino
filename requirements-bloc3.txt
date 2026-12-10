@@ -1,0 +1,5 @@
+pandas
+scikit-learn
+kafka-python
+psycopg2-binary
+pytest

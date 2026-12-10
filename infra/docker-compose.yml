@@ -1,4 +1,20 @@
 services:
+  airflow:
+    build: ../airflow
+    container_name: ecostream-airflow
+    command: standalone
+    user: "${AIRFLOW_UID:-50000}:0"
+    environment:
+      ECOSTREAM_DSN: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@ecostream-postgres:5432/ecostream_db
+      ECOSTREAM_PROJECT: /opt/airflow/project
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    ports:
+      - "8085:8080"
+    volumes:
+      - ../airflow/dags:/opt/airflow/dags
+      - ..:/opt/airflow/project
+    networks:
+      - ecostream-net
   mosquitto:
     image: eclipse-mosquitto:2
     container_name: ecostream-mosquitto

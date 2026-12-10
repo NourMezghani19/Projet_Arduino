@@ -1,0 +1,16 @@
+methode,type,precision,rappel,f1,episodes,fausses_alertes_h
+zscore,pic,0.75,0.9,0.818,12/12,0.42
+zscore,derive,0.0,0.0,0.0,0/2,0.42
+zscore,fige,0.0,0.0,0.0,0/4,0.42
+zscore,absence,0.0,0.0,0.0,0/4,0.42
+zscore,TOTAL,0.75,0.022,0.042,12/22,0.42
+iqr,pic,0.042,1.0,0.081,12/12,31.32
+iqr,derive,0.195,0.227,0.21,2/2,31.32
+iqr,fige,0.0,0.0,0.0,0/4,31.32
+iqr,absence,0.0,0.0,0.0,0/4,31.32
+iqr,TOTAL,0.222,0.154,0.182,14/22,31.32
+zscore+regles,pic,0.75,0.9,0.818,12/12,0.42
+zscore+regles,derive,0.0,0.0,0.0,0/2,0.42
+zscore+regles,fige,0.973,0.917,0.944,4/4,0.42
+zscore+regles,absence,0.936,0.917,0.926,4/4,0.42
+zscore+regles,TOTAL,0.982,0.39,0.558,20/22,0.42

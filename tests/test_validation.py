@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from streaming.Validation import build_validator, validate_measurement
+from streaming.Validation import StreamValidator, build_validator, validate_measurement
 
 
 def _valid_payload(now_utc: datetime) -> dict:
@@ -55,3 +55,44 @@ def test_stale_event_rejected():
     ok, errors = validate_measurement(payload, validator, now_utc=now, max_delay_seconds=300)
     assert ok is False
     assert any("trop ancien" in e for e in errors)
+
+
+def test_duplicate_event_id_rejected():
+    sv = StreamValidator(max_delay_seconds=300)
+    now = datetime(2026, 12, 7, 16, 0, 0, tzinfo=timezone.utc)
+    msg = _valid_payload(now)
+
+    ok1, reason1, _ = sv.validate_event(msg, now_utc=now)
+    assert ok1 is True
+    assert reason1 is None
+
+    ok2, reason2, _ = sv.validate_event(msg, now_utc=now)
+    assert ok2 is False
+    assert reason2 == "doublon"
+    assert sv.rejection_counts["doublon"] == 1
+
+
+def test_rejection_counts_by_reason():
+    sv = StreamValidator(max_delay_seconds=300)
+    now = datetime(2026, 12, 7, 16, 0, 0, tzinfo=timezone.utc)
+
+    bad_schema = _valid_payload(now)
+    del bad_schema["station_id"]
+    ok_s, reason_s, _ = sv.validate_event(bad_schema, now_utc=now)
+    assert ok_s is False
+    assert reason_s == "schema"
+
+    bad_range = _valid_payload(now)
+    bad_range["temperature_c"] = 120.0
+    ok_p, reason_p, _ = sv.validate_event(bad_range, now_utc=now)
+    assert ok_p is False
+    assert reason_p == "plage"
+
+    stale = _valid_payload(now - timedelta(seconds=301))
+    ok_r, reason_r, _ = sv.validate_event(stale, now_utc=now)
+    assert ok_r is False
+    assert reason_r == "retard"
+
+    assert sv.rejection_counts["schema"] == 1
+    assert sv.rejection_counts["plage"] == 1
+    assert sv.rejection_counts["retard"] == 1
