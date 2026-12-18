@@ -1,0 +1,13 @@
+# Collecte et transport
+paho-mqtt>=2.0
+confluent-kafka
+kafka-python
+python-dotenv
+# Qualité et stockage
+jsonschema
+psycopg2-binary
+# IA
+pandas
+scikit-learn
+# Tests
+pytest

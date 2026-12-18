@@ -1,0 +1,14 @@
+# Secrets (ne jamais pousser sur GitHub)
+.env
+infra/mosquitto/passwd
+esp32/firmware/secrets.h
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Divers
+*.log
+FAIL_AGGREGATION

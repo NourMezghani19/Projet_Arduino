@@ -96,3 +96,41 @@ def test_rejection_counts_by_reason():
     assert sv.rejection_counts["schema"] == 1
     assert sv.rejection_counts["plage"] == 1
     assert sv.rejection_counts["retard"] == 1
+
+
+def test_out_of_order_event_rejected():
+    sv = StreamValidator(max_delay_seconds=300)
+    now = datetime(2026, 12, 7, 16, 0, 0, tzinfo=timezone.utc)
+
+    recent = _valid_payload(now)
+    ok1, _, _ = sv.validate_event(recent, now_utc=now)
+    assert ok1 is True
+
+    older = _valid_payload(now - timedelta(seconds=30))  # plus ancien, même station
+    ok2, reason2, errors2 = sv.validate_event(older, now_utc=now)
+    assert ok2 is False
+    assert reason2 == "ordre"
+    assert sv.rejection_counts["ordre"] == 1
+
+    other_station = _valid_payload(now - timedelta(seconds=30))
+    other_station["station_id"] = "station-01"  # autre station : pas de conflit d'ordre
+    ok3, _, _ = sv.validate_event(other_station, now_utc=now)
+    assert ok3 is True
+
+
+def test_seq_field_accepted():
+    validator = build_validator()
+    now = datetime(2026, 12, 7, 16, 0, 0, tzinfo=timezone.utc)
+    payload = _valid_payload(now)
+    payload["seq"] = 42
+    ok, errors = validate_measurement(payload, validator, now_utc=now)
+    assert ok is True, errors
+
+
+def test_unknown_source_rejected():
+    validator = build_validator()
+    now = datetime(2026, 12, 7, 16, 0, 0, tzinfo=timezone.utc)
+    payload = _valid_payload(now)
+    payload["source"] = "esp32-sim"  # ancienne valeur du firmware, hors contrat
+    ok, _ = validate_measurement(payload, validator, now_utc=now)
+    assert ok is False

@@ -20,7 +20,11 @@ start = time.time()
 while time.time() - start < minutes * 60:
     for records in consumer.poll(timeout_ms=1000).values():
         for r in records:
-            e = json.loads(r.value)
+            try:
+                e = json.loads(r.value)
+                e["event_id"], e["timestamp_utc"]
+            except (ValueError, TypeError, KeyError):
+                continue  # message illisible : ignoré (compté par le consumer)
             if e["event_id"] in ids:
                 duplicates += 1
                 continue
@@ -28,7 +32,7 @@ while time.time() - start < minutes * 60:
             sent = datetime.fromisoformat(e["timestamp_utc"].replace("Z", "+00:00"))
             latencies.append(r.timestamp / 1000 - sent.timestamp())
             if "seq" in e:
-                seqs.setdefault(e["station_id"], []).append(e["seq"])
+                seqs.setdefault(e.get("station_id", "?"), []).append(e["seq"])
 
 print(f"Durée : {minutes} min | messages uniques : {len(ids)} | doublons : {duplicates}")
 print(f"Débit : {len(ids) / (minutes * 60):.2f} msg/s")
@@ -37,6 +41,8 @@ if len(latencies) > 1:
     print(f"Latence p50 : {statistics.median(latencies):.2f} s | p95 : {p95:.2f} s")
 for station, values in seqs.items():
     lost = max(values) - min(values) + 1 - len(set(values))
-    print(f"{station} : {lost} message(s) perdu(s) d'après seq")
+    attendu = max(values) - min(values) + 1
+    print(f"{station} : {len(set(values))}/{attendu} reçus, {lost} message(s) perdu(s) "
+          f"d'après seq ({100 * lost / attendu:.1f} %)")
 if not seqs:
     print("Pas de champ seq : pertes non mesurables (ajoutez-le dans l'ESP32)")

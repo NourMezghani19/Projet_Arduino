@@ -42,7 +42,7 @@ def build_validator(schema_path: Path = DEFAULT_SCHEMA_PATH) -> Draft202012Valid
 
 
 class StreamValidator:
-    """Validateur Bloc 2 : schéma JSON, valeurs manquantes, retard, plages et déduplication."""
+    """Validateur : schéma JSON, valeurs manquantes, plages, retard, doublons et ordre temporel."""
 
     def __init__(
         self,
@@ -54,11 +54,14 @@ class StreamValidator:
         self.max_delay_seconds = max_delay_seconds
         self.max_seen_ids = max_seen_ids
         self.seen_event_ids: set[str] = set()
+        # Dernier horodatage accepté par station (contrôle de l'ordre temporel)
+        self.last_ts_by_station: dict[str, datetime] = {}
         self.rejection_counts: dict[str, int] = {
             "schema": 0,
             "plage": 0,
             "doublon": 0,
             "retard": 0,
+            "ordre": 0,
         }
 
     def _reject(self, reason: str, details: list[str], event_id: Any = None) -> Tuple[bool, str, list[str]]:
@@ -127,13 +130,26 @@ class StreamValidator:
         except Exception as exc:
             return self._reject("schema", [f"Erreur timestamp_utc: {exc}"], event_id)
 
-        # 5. Déduplication des event_id
+        # 5. Déduplication des event_id (doublons MQTT QoS 1)
         if event_id in self.seen_event_ids:
             return self._reject("doublon", [f"Doublon détecté pour event_id={event_id}"], event_id)
+
+        # 6. Ordre temporel : par station, un événement plus ancien que le dernier
+        #    événement accepté est rejeté (horloge déréglée ou message rejoué en retard)
+        station_id = payload["station_id"]
+        last_dt = self.last_ts_by_station.get(station_id)
+        if last_dt is not None and event_dt < last_dt:
+            return self._reject(
+                "ordre",
+                [f"Événement antérieur au dernier accepté pour {station_id} "
+                 f"({event_dt.isoformat()} < {last_dt.isoformat()})"],
+                event_id,
+            )
 
         if len(self.seen_event_ids) >= self.max_seen_ids:
             self.seen_event_ids.clear()
         self.seen_event_ids.add(event_id)
+        self.last_ts_by_station[station_id] = event_dt
 
         return True, None, []
 

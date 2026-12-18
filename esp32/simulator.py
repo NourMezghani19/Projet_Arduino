@@ -63,6 +63,7 @@ def main():
                 "pm25_ugm3": round(12.0 + random.uniform(0.0, 5.0), 2),
                 "source": "synthetic",
                 "quality_flag": "missing" if is_missing else "ok",
+                "seq": step,  # compteur pour mesurer les pertes (tests/campagne.py)
             }
 
             info = client.publish(TOPIC, json.dumps(payload), qos=1)

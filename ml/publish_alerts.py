@@ -45,27 +45,46 @@ class Detector:
 
 
 def main():
+    """Lit environment.raw, détecte, publie dans environment.alerts ET dans la table alerts."""
+    import sys
+    from pathlib import Path
     from kafka import KafkaConsumer, KafkaProducer
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from streaming.db import get_pg_connection, insert_alert
 
     server = os.getenv("KAFKA_BOOTSTRAP", "localhost:9092")
     consumer = KafkaConsumer("environment.raw", bootstrap_servers=server,
                              group_id="anomaly-detector", auto_offset_reset="latest")
     producer = KafkaProducer(bootstrap_servers=server,
                              value_serializer=lambda v: json.dumps(v).encode())
+    pg = get_pg_connection()
     detector, seen = Detector(), deque(maxlen=5000)
-    print(f"En écoute sur {server} (Ctrl+C pour arrêter)")
-    for message in consumer:
-        try:
-            event = json.loads(message.value)
-            if event["event_id"] in seen:  # doublon MQTT QoS 1
-                continue
-            seen.append(event["event_id"])
-            for alert in detector.check(event):
-                producer.send("environment.alerts", key=alert["station_id"].encode(),
-                              value=alert)
-                print("ALERTE", alert)
-        except (ValueError, KeyError, TypeError) as error:
-            print("message ignoré :", error)
+    print(f"En écoute sur {server} -> environment.alerts + table alerts (Ctrl+C pour arrêter)")
+    try:
+        for message in consumer:
+            try:
+                event = json.loads(message.value)
+                if event["event_id"] in seen:  # doublon MQTT QoS 1
+                    continue
+                seen.append(event["event_id"])
+                for alert in detector.check(event):
+                    producer.send("environment.alerts", key=alert["station_id"].encode(),
+                                  value=alert)
+                    insert_alert(
+                        pg, alert["event_id"], alert["station_id"],
+                        f"anomalie_{alert['alert_type']}",
+                        f"{alert['variable']}={alert['value']} score={alert['score']} "
+                        f"({alert['method']})",
+                    )
+                    print("ALERTE", alert)
+            except (ValueError, KeyError, TypeError) as error:
+                print("message ignoré :", error)
+    except KeyboardInterrupt:
+        print("\nArrêt du détecteur.")
+    finally:
+        producer.flush()
+        pg.close()
 
 
 if __name__ == "__main__":
