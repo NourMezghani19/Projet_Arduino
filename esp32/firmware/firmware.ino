@@ -14,12 +14,14 @@
 #include <math.h>
 #include "esp_random.h"
 
+// ======================= À MODIFIER =======================
+// Avant chaque "git push", remplace ces valeurs par des XXXX
+const char* WIFI_SSID = "Bbox-F2737AC9";
+const char* WIFI_PASS = "u5Df9EcFPgcZ555pXv";
+const char* MQTT_URI  = "mqtt://192.168.1.152:1883";
+const char* MQTT_USER = "ecostream_user";
+const char* MQTT_PASS = "mot_de_passe_mqtt_a_changer";
 
-
-const char* WIFI_SSID = "NOM_DU_WIFI";
-const char* WIFI_PASS = "MOT_DE_PASSE_WIFI";
-const char* MQTT_URI  = "mqtt://IP_DU_BROKER:1883";
-const char* MQTT_PASS = "MOT_DE_PASSE_MQTT";
 // ==========================================================
 
 const char* STATION_ID = "station-01";
