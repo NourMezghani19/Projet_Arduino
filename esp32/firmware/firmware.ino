@@ -14,12 +14,11 @@
 #include <math.h>
 #include "esp_random.h"
 
-// ======================= À MODIFIER =======================
-// Avant chaque "git push", remplace ces valeurs par des XXXX
+
+
 const char* WIFI_SSID = "NOM_DU_WIFI";
 const char* WIFI_PASS = "MOT_DE_PASSE_WIFI";
-const char* MQTT_URI  = "mqtt://IP_DU_BROKER:1883";  // IP du Raspberry Pi (ou du PC)
-const char* MQTT_USER = "ecostream_user";
+const char* MQTT_URI  = "mqtt://IP_DU_BROKER:1883";
 const char* MQTT_PASS = "MOT_DE_PASSE_MQTT";
 // ==========================================================
 
