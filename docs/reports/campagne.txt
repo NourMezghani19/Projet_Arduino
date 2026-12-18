@@ -1,0 +1,5 @@
+Durée : 25.0 min | messages uniques : 404 | doublons : 1
+Débit : 0.27 msg/s
+Latence p50 : 0.88 s | p95 : 1.49 s
+station-02 : 201/201 reçus, 0 message(s) perdu(s) d'après seq (0.0 %)
+station-01 : 203/203 reçus, 0 message(s) perdu(s) d'après seq (0.0 %)
